@@ -1,0 +1,608 @@
+<!-- 📡 Signals → https://194-242-56-10.sslip.io/m/gh -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>板块情绪雷达</title>
+<style>
+:root {
+  --bg: #0a0e14;
+  --card: rgba(22, 27, 34, .68);
+  --card-solid: #161b22;
+  --border: rgba(255, 255, 255, .07);
+  --border-hover: rgba(240, 185, 11, .35);
+  --text: #e6edf3; --text-dim: #8b949e; --text-faint: #6e7681;
+  --up: #ea3943; --up-soft: #ff6b74;
+  --down: #0ecb81; --down-soft: #4fe3a5;
+  --gold: #f0b90b; --accent: #58a6ff; --purple: #bc8cff;
+  --mono: "Cascadia Code", Consolas, "Courier New", monospace;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background:
+    radial-gradient(1100px 550px at 85% -8%, rgba(240, 185, 11, .07), transparent 60%),
+    radial-gradient(900px 500px at -5% 105%, rgba(234, 57, 67, .06), transparent 60%),
+    radial-gradient(700px 400px at 50% 50%, rgba(88, 166, 255, .03), transparent 70%),
+    var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 14px; line-height: 1.6; min-height: 100vh;
+}
+body::before {  /* 极淡网格 */
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    linear-gradient(rgba(255,255,255,.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+a { color: var(--accent); text-decoration: none; }
+.num, td, th { font-variant-numeric: tabular-nums; }
+
+/* ---------- 顶部加载条 ---------- */
+#loadbar {
+  position: fixed; top: 0; left: 0; height: 2px; width: 100%; z-index: 1000;
+  opacity: 0; transition: opacity .25s; overflow: hidden;
+}
+#loadbar.on { opacity: 1; }
+#loadbar i {
+  display: block; height: 100%; width: 40%;
+  background: linear-gradient(90deg, transparent, var(--gold), var(--up), transparent);
+  animation: slide 1.1s linear infinite;
+}
+@keyframes slide { from { transform: translateX(-100%);} to { transform: translateX(350%);} }
+
+/* ---------- 顶部栏 ---------- */
+.topbar {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 12px clamp(14px, 2.2vw, 44px); border-bottom: 1px solid var(--border);
+  background: rgba(13, 17, 23, .8); backdrop-filter: blur(14px);
+  position: sticky; top: 0; z-index: 100;
+}
+.logo { font-size: 19px; font-weight: 800; letter-spacing: 1px; }
+.logo .radar {
+  background: linear-gradient(100deg, var(--gold), var(--up));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.topbar .date { color: var(--text-dim); font-size: 12.5px; }
+.health-lamp {
+  display: flex; align-items: center; gap: 9px; padding: 5px 15px;
+  border: 1px solid var(--border); border-radius: 22px;
+  background: rgba(255,255,255,.03);
+}
+.lamp-dot { width: 13px; height: 13px; border-radius: 50%; position: relative; }
+.lamp-dot::after {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%;
+  background: inherit; filter: blur(7px); opacity: .85;
+  animation: breathe 2.2s ease-in-out infinite;
+}
+@keyframes breathe { 0%,100% { opacity: .35; transform: scale(.85);} 50% { opacity: .95; transform: scale(1.15);} }
+.lamp-dot.g { background: #2fe08c; } .lamp-dot.y { background: var(--gold); } .lamp-dot.r { background: var(--up); }
+.lamp-text { font-size: 13px; font-weight: 600; }
+.lamp-sub { font-size: 11px; color: var(--text-faint); }
+.spacer { flex: 1; }
+.btn {
+  background: linear-gradient(135deg, rgba(240,185,11,.16), rgba(234,57,67,.12));
+  color: var(--text); border: 1px solid rgba(240,185,11,.4);
+  border-radius: 8px; padding: 6px 18px; cursor: pointer; font-size: 13px;
+  transition: all .2s;
+}
+.btn:hover { border-color: var(--gold); box-shadow: 0 0 14px rgba(240,185,11,.25); transform: translateY(-1px); }
+.btn:disabled { opacity: .55; cursor: not-allowed; transform: none; box-shadow: none; }
+.spin { display: inline-block; animation: rot 1s linear infinite; }
+@keyframes rot { to { transform: rotate(360deg); } }
+
+/* ---------- Tab 导航 ---------- */
+.tabs {
+  display: flex; gap: 6px; padding: 0 clamp(14px, 2.2vw, 44px); border-bottom: 1px solid var(--border);
+  background: rgba(13, 17, 23, .8); backdrop-filter: blur(14px);
+}
+.tab {
+  padding: 11px 22px; cursor: pointer; color: var(--text-dim);
+  border-bottom: 2px solid transparent; font-size: 14px; user-select: none;
+  transition: color .2s;
+}
+.tab:hover { color: var(--text); }
+.tab.active {
+  color: var(--gold); font-weight: 700;
+  border-image: linear-gradient(90deg, var(--gold), var(--up)) 1;
+}
+
+/* ---------- 布局 ---------- */
+.container { width: 100%; padding: 22px clamp(14px, 2.2vw, 44px) 60px; position: relative; z-index: 1; }
+.tab-page { display: none; }
+.tab-page.active { display: block; animation: fadeUp .4s both; }
+.card {
+  background: var(--card); backdrop-filter: blur(12px);
+  border: 1px solid var(--border); border-radius: 14px;
+  padding: 18px 22px; margin-bottom: 18px;
+  transition: transform .25s, box-shadow .25s, border-color .25s;
+  animation: fadeUp .55s both;
+}
+.card:hover {
+  transform: translateY(-3px); border-color: var(--border-hover);
+  box-shadow: 0 10px 32px rgba(0,0,0,.5), 0 0 22px rgba(240,185,11,.05);
+}
+/* 错峰淡入 */
+.grid .card:nth-child(1) { animation-delay: .02s; } .grid .card:nth-child(2) { animation-delay: .07s; }
+.grid .card:nth-child(3) { animation-delay: .12s; } .grid .card:nth-child(4) { animation-delay: .17s; }
+.grid .card:nth-child(5) { animation-delay: .22s; } .grid .card:nth-child(6) { animation-delay: .27s; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+.card h3 { font-size: 15px; font-weight: 700; margin-bottom: 12px; letter-spacing: .3px; }
+.card .hint { color: var(--text-faint); font-size: 12px; font-weight: 400; margin-left: 8px; }
+.grid { display: grid; gap: 16px; }
+.grid-5 { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
+.grid-2 { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+
+/* ---------- 信号卡片 ---------- */
+.sig-card { min-height: 128px; }
+.sig-card .sig-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.sig-card .sig-title b { font-size: 15px; }
+.sig-card .sig-title .cnt { color: var(--text-faint); font-size: 12px; }
+.sig-card .sig-desc { color: var(--text-faint); font-size: 11px; margin-bottom: 10px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 11px; margin: 0 6px 7px 0; border-radius: 14px;
+  background: rgba(255,255,255,.045); border: 1px solid var(--border);
+  font-size: 12px; cursor: pointer; transition: all .18s;
+}
+.chip:hover {
+  transform: scale(1.07); border-color: var(--gold);
+  box-shadow: 0 0 12px rgba(240,185,11,.22); color: var(--gold);
+}
+.chip .c { font-family: var(--mono); font-size: 11px; color: var(--gold); }
+.chip.more { cursor: pointer; color: var(--text-faint); }
+.sig-heating b { color: var(--up-soft); } .sig-cooling b { color: var(--down-soft); }
+.sig-hot b { color: var(--gold); } .sig-cold b { color: var(--accent); }
+.sig-switch b { color: var(--purple); }
+
+/* ---------- ETF pill ---------- */
+.etf-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 1px 10px; border-radius: 20px; margin: 1px 4px 1px 0;
+  background: rgba(240,185,11,.09); border: 1px solid rgba(240,185,11,.32);
+  font-size: 11.5px; white-space: nowrap;
+}
+.etf-pill b { font-family: var(--mono); color: var(--gold); font-weight: 700; letter-spacing: .4px; }
+.etf-pill span { color: var(--text-dim); }
+.etf-none { color: var(--text-faint); font-size: 11.5px; }
+
+/* ---------- 龙头股 pill / 卡片 ---------- */
+.leader-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 1px 10px; border-radius: 20px; margin: 1px 4px 1px 0;
+  background: rgba(57, 197, 207, .08); border: 1px solid rgba(57, 197, 207, .35);
+  font-size: 11.5px; white-space: nowrap; cursor: help;
+}
+.leader-pill b { font-family: var(--mono); color: #39c5cf; font-weight: 700; letter-spacing: .4px; }
+.leader-pill span { color: var(--text-dim); }
+.leader-pill .tag {
+  font-size: 10px; color: #39c5cf; border: 1px solid rgba(57,197,207,.5);
+  border-radius: 8px; padding: 0 5px; line-height: 1.5;
+}
+.chip .lc { font-family: var(--mono); font-size: 11px; color: #39c5cf; }
+.leaders-wrap { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.leader-card {
+  padding: 10px 16px; border-radius: 12px; min-width: 240px;
+  background: rgba(57, 197, 207, .05); border: 1px solid rgba(57, 197, 207, .22);
+}
+.leader-card .l-title { font-size: 12px; color: #39c5cf; font-weight: 700; margin-bottom: 6px; }
+.leader-card .l-row {
+  display: flex; align-items: baseline; gap: 8px; font-size: 13px; padding: 2px 0;
+}
+.leader-card .l-row .code { font-family: var(--mono); color: #39c5cf; font-weight: 700; }
+.leader-card .l-row .amt { color: var(--text-faint); font-size: 11.5px; margin-left: auto; }
+.streak-badge {
+  font-size: 10.5px; color: var(--up-soft); border: 1px solid var(--up);
+  border-radius: 9px; padding: 0 7px; margin-left: auto; white-space: nowrap;
+}
+
+/* ---------- 图表 ---------- */
+.chart { width: 100%; }
+#chart-diverge { height: 520px; }
+#chart-dual { height: 420px; }
+#chart-board-policy { height: 260px; }
+#chart-ic { height: 300px; }
+#chart-quant { height: 300px; }
+#chart-nav { height: 420px; }
+#chart-board-dual { height: 380px; }
+#chart-board-pct { height: 260px; }
+
+/* ---------- 表格 ---------- */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--border); }
+th { color: var(--text-dim); font-weight: 600; font-size: 12px; letter-spacing: .4px; position: sticky; top: 0; background: rgba(22,27,34,.95); backdrop-filter: blur(6px); }
+th.l, td.l { text-align: left; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--gold); }
+tbody tr { cursor: pointer; transition: background .15s, box-shadow .15s; }
+tbody tr:hover {
+  background: linear-gradient(90deg, rgba(240,185,11,.07), rgba(240,185,11,.02) 60%, transparent);
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+.num-up { color: var(--up-soft); } .num-down { color: var(--down-soft); }
+.score-cell { font-weight: 700; }
+.badge {
+  display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px;
+  margin-right: 4px; border: 1px solid;
+}
+.badge-heating { color: var(--up-soft); border-color: var(--up); }
+.badge-cooling { color: var(--down-soft); border-color: var(--down); }
+.badge-hot { color: var(--gold); border-color: var(--gold); }
+.badge-cold { color: var(--accent); border-color: var(--accent); }
+.badge-switching_from { color: var(--purple); border-color: var(--purple); }
+/* 双因状态徽章（政策支柱，观察层） */
+.badge-resonance { color: #ff9f43; border-color: #ff9f43; }
+.badge-lurking { color: #54a0ff; border-color: #54a0ff; }
+.badge-funds_first { color: var(--gold); border-color: rgba(240,185,11,.6); }
+.badge-dual_cold { color: var(--text-faint); border-color: var(--text-faint); }
+.dual-legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--text-dim); margin: 2px 0 8px; }
+.dual-legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
+.pct-bar { position: relative; width: 90px; height: 8px; background: rgba(255,255,255,.06); border-radius: 5px; display: inline-block; vertical-align: middle; margin-right: 8px; overflow: hidden; }
+.pct-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
+
+/* ---------- 结论卡 / 风险条 ---------- */
+.hero {
+  font-size: 17px; line-height: 1.9;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(rgba(22,27,34,.88), rgba(22,27,34,.88)) padding-box,
+    linear-gradient(120deg, rgba(240,185,11,.55), rgba(234,57,67,.45), rgba(88,166,255,.3)) border-box;
+}
+.hero b { font-size: 24px; font-weight: 800; padding: 0 2px; }
+.bt-window-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.bt-window-label { color: var(--text-faint); font-size: 12px; margin-right: 2px; }
+.bt-window-btn {
+  padding: 3px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid #30363d; background: rgba(255,255,255,.04);
+  color: var(--text-dim); font-size: 13px; font-family: var(--mono);
+  transition: all .18s ease;
+}
+.bt-window-btn:hover { border-color: var(--gold); color: var(--gold); }
+.bt-window-btn.active {
+  border-color: var(--gold); color: var(--gold); font-weight: 700;
+  background: rgba(240,185,11,.10); box-shadow: 0 0 10px rgba(240,185,11,.18);
+}
+.risk-banner {
+  background: rgba(234, 57, 67, .07); border: 1px solid rgba(234, 57, 67, .32);
+  color: #ff9aa2; border-radius: 12px; padding: 13px 18px; font-size: 13px;
+  backdrop-filter: blur(8px);
+}
+
+/* ---------- 因子卡片 / ETF 卡 ---------- */
+.factor-card { padding: 15px 17px; }
+.factor-card .f-name { font-weight: 700; margin-bottom: 2px; }
+.factor-card .f-desc { color: var(--text-faint); font-size: 11px; min-height: 34px; }
+.factor-card .f-value { font-size: 23px; font-weight: 800; margin: 6px 0 2px; }
+.factor-card .f-rank { color: var(--text-dim); font-size: 12px; }
+.etf-cards { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.etf-card {
+  display: flex; align-items: center; gap: 14px; padding: 10px 18px;
+  border-radius: 12px; background: rgba(240,185,11,.06);
+  border: 1px solid rgba(240,185,11,.28);
+}
+.etf-card .e-code { font-family: var(--mono); font-size: 18px; font-weight: 800; color: var(--gold); }
+.etf-card .e-name { font-size: 13px; color: var(--text); }
+.etf-card .e-price { font-size: 15px; font-weight: 700; }
+.etf-card .e-sub { font-size: 11px; color: var(--text-faint); }
+
+/* ---------- 骨架屏 ---------- */
+.skeleton { position: relative; overflow: hidden; background: rgba(255,255,255,.04); border-radius: 8px; }
+.skeleton::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.06), transparent);
+  animation: shimmer 1.4s infinite;
+}
+@keyframes shimmer { 0% { transform: translateX(-100%);} 100% { transform: translateX(100%);} }
+.sk-line { height: 16px; margin: 10px 0; }
+.sk-block { height: 240px; }
+
+/* ---------- Toast ---------- */
+#toast-wrap { position: fixed; top: 64px; right: 24px; z-index: 999; }
+.toast {
+  background: rgba(45, 33, 41, .92); backdrop-filter: blur(10px);
+  border: 1px solid var(--up); color: #ff9aa2;
+  padding: 10px 18px; border-radius: 10px; margin-bottom: 8px; font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.5); animation: slidein .25s ease-out;
+}
+.toast.ok { border-color: var(--down); color: #6ff0b6; background: rgba(20, 40, 30, .92); }
+@keyframes slidein { from { transform: translateX(30px); opacity: 0; } }
+
+/* ---------- 板块选择 ---------- */
+.board-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.board-head select {
+  background: rgba(255,255,255,.05); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 13px; font-size: 14px; min-width: 230px; outline: none;
+}
+.board-head select:focus { border-color: var(--gold); }
+.board-head option { background: var(--card-solid); }
+.board-title { font-size: 19px; font-weight: 800; }
+.board-sub { color: var(--text-dim); font-size: 13px; }
+.legend-note { color: var(--text-faint); font-size: 12px; margin-top: 8px; }
+.table-wrap { max-height: 560px; overflow-y: auto; }
+.table-wrap::-webkit-scrollbar { width: 8px; }
+.table-wrap::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 4px; }
+
+/* ---------- 帮助提示（大白话讲解） ---------- */
+.help-btn {
+  width: 18px; height: 18px; border-radius: 50%; margin-left: 8px;
+  border: 1px solid var(--text-faint); background: transparent;
+  color: var(--text-faint); font-size: 11px; cursor: pointer;
+  line-height: 1; vertical-align: middle; transition: all .18s;
+}
+.help-btn:hover { border-color: var(--gold); color: var(--gold); transform: scale(1.12); }
+.help-panel {
+  display: none; margin: 6px 0 14px; padding: 12px 16px; border-radius: 10px;
+  background: rgba(88, 166, 255, .07); border: 1px solid rgba(88, 166, 255, .25);
+  color: #c9d1d9; font-size: 12.5px; line-height: 1.85;
+}
+.help-panel.open { display: block; animation: fadeUp .3s both; }
+.help-panel b { color: var(--gold); font-weight: 600; }
+.help-panel .row { margin: 4px 0; }
+.help-panel .row i { font-style: normal; color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div id="loadbar"><i></i></div>
+
+<header class="topbar">
+  <div class="logo">板块情绪<span class="radar">雷达</span></div>
+  <div class="date" id="data-date">数据日期：--</div>
+  <div class="health-lamp" id="health-lamp" style="display:none">
+    <span class="lamp-dot" id="lamp-dot"></span>
+    <span>
+      <span class="lamp-text" id="lamp-text"></span><br>
+      <span class="lamp-sub" id="lamp-sub"></span>
+    </span>
+  </div>
+  <div class="spacer"></div>
+  <span class="date" id="update-msg"></span>
+  <button class="btn" id="btn-update">⬇ 更新数据</button>
+  <span class="date" id="refresh-msg"></span>
+  <button class="btn" id="btn-refresh">⟳ 刷新数据</button>
+</header>
+
+<nav class="tabs">
+  <div class="tab active" data-tab="today">今日榜单</div>
+  <div class="tab" data-tab="backtest">历史回测诊断</div>
+  <div class="tab" data-tab="board">板块详情</div>
+</nav>
+
+<main class="container">
+
+  <div class="card" id="observation-notice" role="status">
+    <b>观察工具 · 当前交易路线已结束</b>
+    <p>2026-10-13 最后一轮组合去重与情绪增量对照未通过退出条件。保留行情、情绪分和历史诊断；高低分榜、极值与旧模型方向均不作为买卖建议。</p>
+  </div>
+
+  <!-- ============ Tab1 今日榜单 ============ -->
+  <section class="tab-page active" id="page-today">
+    <div class="grid grid-5" id="sig-cards"></div>
+
+    <!-- 政策（时政）支柱：双因矩阵 + 政策热度榜（观察层） -->
+    <div class="grid grid-2" id="policy-grid" style="display:none">
+      <div class="card">
+        <h3>双因状态矩阵<span class="hint">X=情绪分位，Y=政策分位（各自历史 120 天的位置）；点一个气泡进入板块详情</span><button class="help-btn" data-help="help-dual" title="双因矩阵是什么">?</button></h3>
+        <div class="help-panel" id="help-dual">
+          <div class="row"><b>四个象限是什么：</b>横轴是<b>情绪分位</b>（资金人气，右=热），纵轴是<b>政策分位</b>（新闻联播提及强度，上=热）。每个点是一个板块，落在哪个象限就有对应的双因状态。</div>
+          <div class="row"><b>右上=政策共振：</b>情绪热＋政策也热——题材同时有资金关注和政策/时政话题加持，是观察的重点象限。</div>
+          <div class="row"><b>左上=政策潜伏：</b>政策/时政热度高但盘面情绪还冷——政策已至、资金未动，仅记录这种"潜伏"状态。</div>
+          <div class="row"><b>右下=资金先行：</b>情绪热但政策冷——纯资金驱动、没有时政话题背书，观察其退潮风险。</div>
+          <div class="row"><b>最重要：</b>象限只是"两个温度计各自的读数"，<b>不是买卖信号</b>。政策分统计的是新闻联播的<b>提及强度</b>，不区分利好利空；共振≠买入、潜伏≠布局。</div>
+        </div>
+        <div id="chart-dual" class="chart"></div>
+      </div>
+      <div class="card">
+        <h3>政策热度榜<span class="hint">新闻联播提及强度口径的观察榜</span><button class="help-btn" data-help="help-policy-rank" title="政策分怎么算">?</button></h3>
+        <div class="help-panel" id="help-policy-rank">
+          <div class="row"><b>政策分是什么：</b>每天央视《新闻联播》的文字稿里，统计各板块关键词（如"半导体""低空经济"）被多少条新闻提及，再和全市场横截面比较、5 日平滑——衡量<b>政策/时政话题对该板块的提及热度</b>。</div>
+          <div class="row"><b>当日命中：</b>当天联播里直接命中该板块关键词的新闻条数（含周末并入）。</div>
+          <div class="row"><b>注意：</b>提及≠利好。被联播提及可能是正面政策，也可能是风险事件；本榜只记录"被谈及的强度"，不解读方向，也不构成建议。</div>
+        </div>
+        <div class="table-wrap" style="max-height:320px">
+          <table id="policy-rank-table">
+            <thead><tr>
+              <th class="l">排名</th>
+              <th class="l">板块</th>
+              <th class="sortable" data-sort="score">政策分 <span class="sort-mark"></span></th>
+              <th class="sortable" data-sort="pct">时序分位 <span class="sort-mark"></span></th>
+              <th class="l">当日命中</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="legend-note" id="policy-note"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>情绪分排名<span class="hint">左绿右红，越长代表情绪越极端；点击板块名可看详情</span><button class="help-btn" data-help="help-rank" title="情绪分是什么">?</button></h3>
+      <div class="help-panel" id="help-rank">
+        <div class="row"><b>情绪分：</b>系统给每个板块的"人气打分"，由涨停强度、赚钱效应、涨跌宽度等 6 个原料合成。分数高＝该板块当前人气旺、资金活跃。</div>
+        <div class="row"><b>时序分位：</b>该板块当前分数在它<b>自身近 120 天历史</b>中的位置（0~100%）。90% 以上＝亢奋，10% 以下＝冰点。</div>
+        <div class="row"><b>怎么用：</b>观察板块冷热和变化，结合ETF信息识别持仓是否重复暴露于同一主题。高分不等于买入优先级，低分不等于反转机会；旧模型方向只作研究记录。</div>
+      </div>
+      <div id="chart-diverge" class="chart"></div>
+    </div>
+
+    <div class="card">
+      <h3>完整排名<span class="hint">点击表头可排序，点击行进入板块详情；ETF 列仅展示跟踪标的对应关系</span></h3>
+      <div class="table-wrap">
+        <table id="rank-table">
+          <thead><tr>
+            <th class="l">排名</th>
+            <th class="l">板块</th>
+            <th class="sortable" data-sort="score">情绪分 <span class="sort-mark"></span></th>
+            <th class="sortable" data-sort="pct">时序分位 <span class="sort-mark"></span></th>
+            <th class="l">对应ETF</th>
+            <th class="l">信号</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Tab2 回测验证 ============ -->
+  <section class="tab-page" id="page-backtest">
+    <div class="card hero">
+      <div class="bt-window-bar" id="bt-window-bar"></div>
+      <span id="bt-hero"></span>
+      <button class="help-btn" data-help="help-bt-hero" title="怎么看懂这一页">?</button>
+      <div class="help-panel" id="help-bt-hero">
+        <div class="row"><b>这一页在干嘛：</b>用过去的历史数据做一次"模拟考试"——假装每周按当时榜单前 N 名买卖，看能赚多少。赚了，说明榜单打分在那段时间是有用的。</div>
+        <div class="row"><b>怎么看懂：</b>先看这行大字——策略年化 vs 大盘年化。策略明显高于大盘才算及格；再看下面"信号健康度"曲线，它告诉你<b>最近</b>打分还灵不灵（最要紧）。</div>
+        <div class="row"><b>调仓频率怎么选：</b>上方可切换"每周 / 每日"。默认每周——情绪分经过 5 日平滑，是中频信号，每天的排名变化大多是噪声；切到每日对照时注意绩效表最后一列<b>换仓成本损耗</b>会显著变大，日频多半跑不赢周频。</div>
+        <div class="row"><b>最重要的提醒：</b>历史模拟赚钱 ≠ 未来一定赚钱。市场风格一变（比如从"追涨赚钱"变成"追涨亏钱"），榜单可能突然失效——所以先看顶栏的健康度灯和风格判定，再决定信不信榜单。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>信号健康度走势<span class="hint">每日滚动 60 日的 IC 均值，区间跟随上方回测窗口；在 0 轴上方说明打分近期能预测涨跌</span><button class="help-btn" data-help="help-ic" title="怎么读这张图">?</button></h3>
+      <div class="help-panel" id="help-ic">
+        <div class="row"><b>这条线是什么：</b>衡量"最近 60 天，榜单打分和实际涨跌有多一致"。越一致说明打分越准（数值范围 -1 ~ +1）。</div>
+        <div class="row"><b>怎么读：</b>0 轴上下分别表示该历史样本中的正、负排序相关。0.03 是旧规则的参考线，不代表统计显著，也不能据此正向或反向交易。</div>
+        <div class="row"><b>用途：</b>顶栏保留旧模型读数便于连续观察；交易路线已经结束，方向变化不会恢复交易候选资格。</div>
+      </div>
+      <div id="chart-ic" class="chart"></div>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card">
+        <h3>分层收益<span class="hint">把板块按情绪分分 5 组，看各组随后 5 天的平均收益</span><button class="help-btn" data-help="help-quant" title="怎么读这张图">?</button></h3>
+        <div class="help-panel" id="help-quant">
+          <div class="row"><b>逻辑：</b>把全部板块按情绪分从低到高切成 5 组（Q1 最低分 → Q5 最高分），统计每组<b>随后 5 天</b>平均赚多少。</div>
+          <div class="row"><b>理想形态：</b>柱子从左到右<b>越来越高</b>（阶梯状）——"分数高的真的涨得多"，打分有区分度。</div>
+          <div class="row"><b>反过来呢：</b>如果 Q1 比 Q5 高，说明市场在"补涨冷门、砸盘热门"（反转市），这时买低分组反而更赚——这正是 2026 年 7 月以来发生的情况。</div>
+          <div class="row"><b>颜色口径：</b>红柱＝该组赚钱，绿柱＝该组亏钱（与 A 股一致：红涨绿跌）。</div>
+        </div>
+        <div id="chart-quant" class="chart"></div>
+      </div>
+      <div class="card">
+        <h3>打分到底有没有用？<span class="hint">IC 解读</span><button class="help-btn" data-help="help-ic-table" title="每一列是什么意思">?</button></h3>
+        <div class="help-panel" id="help-ic-table">
+          <div class="row"><b>前瞻窗口：</b>"打分之后过 5/10/20 天再看"，预测的时间距离。</div>
+          <div class="row"><b>IC 均值：</b>打分和未来涨跌的吻合度（-1 ~ +1）。正值说明排序方向一致，负数说明方向反了。</div>
+          <div class="row"><b>IR（重叠）：</b>IC 的朴素稳定性（均值 ÷ 波动）。前瞻收益会重叠，因此不能作为显著性证据。</div>
+          <div class="row"><b>HAC t / Bootstrap：</b>对前瞻收益重叠做时间相关性校正；Bootstrap 区间若覆盖 0，说明有效性尚不稳健。</div>
+          <div class="row"><b>IC 正值占比：</b>历史每日排序相关为正的比例，不是账户交易胜率，也没有单独的上线及格线。</div>
+          <div class="row"><b>样本数：</b>参与统计的天数，越多越可信。</div>
+        </div>
+        <div class="table-wrap" style="max-height:200px">
+          <table id="ic-table">
+            <thead><tr><th class="l">前瞻窗口</th><th>IC 均值</th><th>IR（重叠）</th><th>HAC t</th><th>Bootstrap 95% CI</th><th>IC 胜率</th><th>样本/非重叠</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="legend-note" id="ic-note"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>轮动净值曲线<span class="hint">按榜单调仓的模拟表现（含手续费，频率见上方切换；用板块指数近似代替 ETF）；点击图例可隐藏/显示</span><button class="help-btn" data-help="help-nav" title="怎么读这张图">?</button></h3>
+      <div class="help-panel" id="help-nav">
+        <div class="row"><b>净值：</b>"1 块钱滚到现在变成多少钱"。1.2 ＝赚了 20%，0.8 ＝亏了 20%。</div>
+        <div class="row"><b>历史模拟：</b><i>红线</i>＝持有前 N 名；<i>绿线</i>＝持有后 N 名；<i>黄线</i>＝持有前 N 名以外的全部板块（频率和 N 见上方切换器）；<i>灰色虚线</i>＝全部板块等权；<i>蓝色虚线</i>＝沪深300指数。以上为旧板块指数研究，不代表真实ETF净收益或交易建议。</div>
+        <div class="row"><b>怎么读：</b>策略线在灰虚线<b>上方</b>＝跑赢大盘，下方＝跑输。线越陡＝赚得快；大幅往下掉的段落就是"回撤"（亏钱的时候），掉的越浅越好。</div>
+        <div class="row"><b>互动：</b>点击顶部图例可隐藏/显示某条线，方便两两对比。</div>
+      </div>
+      <div id="chart-nav" class="chart"></div>
+    </div>
+
+    <div class="card">
+      <h3>绩效指标<span class="hint">最近回测窗口内，三种玩法 vs 等权基准</span><button class="help-btn" data-help="help-perf" title="每一列是什么意思">?</button></h3>
+      <div class="help-panel" id="help-perf">
+        <div class="row"><b>累计收益：</b>当前回测窗口内实际涨跌，短样本优先看它。</div>
+        <div class="row"><b>年化收益：</b>把这段日子的收益换算成"一年赚多少 %"；样本不足半年不显示，避免被几天波动夸大。</div>
+        <div class="row"><b>夏普比率：</b>"赚钱稳不稳"的评分。同样年化下夏普越高＝过程越平稳。粗略参考：> 1 不错，> 2 很好，负数＝白忙活。</div>
+        <div class="row"><b>最大回撤：</b>历史上从最高点到最低点<b>最惨亏多少</b>。-30% 意味着账户中途一度缩水三成——这个数字决定你能不能拿得住，非常重要。</div>
+        <div class="row"><b>期末净值：</b>1 块钱最后变成多少（1.2 ＝ +20%）。</div>
+        <div class="row"><b>换仓成本损耗：</b>每周调仓的手续费累计吃掉的收益，越高说明"折腾"越多。</div>
+      </div>
+      <div class="table-wrap">
+        <table id="perf-table">
+          <thead><tr>
+            <th class="l">策略</th><th>累计收益</th><th>年化收益</th><th>夏普</th>
+            <th>最大回撤</th><th>期末净值</th><th>换仓成本损耗</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="risk-banner">
+      ⚠ 风险提示：以上全部是历史数据的模拟结果，回测赚钱不代表未来赚钱。
+      情绪信号会随市场风格失效（看上方健康度），请勿据此直接实盘交易。
+    </div>
+  </section>
+
+  <!-- ============ Tab3 板块详情 ============ -->
+  <section class="tab-page" id="page-board">
+    <div class="card">
+      <div class="board-head">
+        <select id="board-select"></select>
+        <span class="board-title" id="board-title">--</span>
+        <span id="board-badges"></span>
+        <span class="board-sub" id="board-sub"></span>
+        <button class="help-btn" data-help="help-board-head" title="怎么看这一页">?</button>
+      </div>
+      <div class="help-panel" id="help-board-head">
+        <div class="row"><b>这一页看什么：</b>选定一个板块后，先看它<b>有没有对应的 ETF</b>（金色卡片）——有 ETF 才能方便地"一键买整个板块"。</div>
+        <div class="row"><b>没有 ETF 怎么办：</b>系统会给出<b>龙头股</b>作为替代参考——流动性龙头＝最近成交最活跃的股票（买卖进出方便）；情绪龙头＝最近涨停连板最多的股票（人气最旺，但波动和风险也最大，仅供参考）。</div>
+        <div class="row"><b>时序分位：</b>板块当前情绪在它自身近期历史中的位置（0~100%），> 90% 偏亢奋、< 10% 偏冰点。</div>
+      </div>
+      <div class="etf-cards" id="board-etfs"></div>
+      <div class="leaders-wrap" id="board-leaders"></div>
+    </div>
+
+    <div class="card">
+      <h3>情绪分 vs 板块指数<span class="hint">近 120 天；情绪分（左轴）领先于价格时最有参考价值</span><button class="help-btn" data-help="help-board-dual" title="怎么读这张图">?</button></h3>
+      <div class="help-panel" id="help-board-dual">
+        <div class="row"><b>两条线：</b>情绪分（左轴）＝系统给这个板块的"人气打分"；板块指数（右轴）＝板块真实价格走势。</div>
+        <div class="row"><b>怎么读：</b>比较情绪分与价格的同步或背离，记录市场状态。分数领先、反转预测和可交易收益均未获得本项目的充分验证。</div>
+        <div class="row"><b>一句话：</b>把情绪分当作"水温计"，价格当作"水面"——水温先变，水面后动。</div>
+      </div>
+      <div id="chart-board-dual" class="chart"></div>
+    </div>
+
+    <div class="card">
+      <h3>时序分位<span class="hint">情绪分在自身历史中的位置；高于 90% 偏亢奋，低于 10% 偏冰点</span><button class="help-btn" data-help="help-board-pct" title="怎么读这张图">?</button></h3>
+      <div class="help-panel" id="help-board-pct">
+        <div class="row"><b>这是什么：</b>当前情绪分在该板块<b>自身近 120 天历史</b>里的位置（0~100%）。跟自己比，不跟别人比——有些板块天生火热、有些天生冷淡，只有和自己历史比才有意义。</div>
+        <div class="row"><b>怎么读：</b>> 90% ＝亢奋区，追高风险大；< 10% ＝冰点区，若风格判定为反转市可关注补涨；50% 附近＝不冷不热，没有特别信号。</div>
+        <div class="row"><b>注意：</b>分位高 ≠ 一定会跌，只是"已经很热"；分位低 ≠ 一定会涨，只是"已经冷透"。要结合顶栏的风格判定一起用。</div>
+      </div>
+      <div id="chart-board-pct" class="chart"></div>
+    </div>
+
+    <div class="card" id="board-policy-card" style="display:none">
+      <h3>政策热度（双因支柱）<span class="hint" id="board-policy-hint">新闻联播提及强度口径；与情绪分完全独立的另一条线</span><button class="help-btn" data-help="help-board-policy" title="这条线是什么">?</button></h3>
+      <div class="help-panel" id="help-board-policy">
+        <div class="row"><b>政策分：</b>该板块在新闻联播文字稿中的关键词提及强度（横截面标准化后 5 日平滑），口径与首页政策热度榜一致。</div>
+        <div class="row"><b>双因状态：</b>把该板块的情绪分位与政策分位放在一张图上看——政策先起来而情绪还冷，就是"政策潜伏"；两条线都热就是"政策共振"。</div>
+        <div class="row"><b>老规矩：</b>提及≠利好，共振≠买入，潜伏≠布局时机；仅观察。</div>
+      </div>
+      <div id="board-policy-badges"></div>
+      <div id="chart-board-policy" class="chart"></div>
+    </div>
+
+    <h3 style="margin: 4px 0 12px">最新因子体检<span class="hint" style="color:var(--text-faint);font-size:12px;font-weight:400">构成情绪分的 6 个原材料（<span id="factor-date"></span>）</span><button class="help-btn" data-help="help-factors" title="怎么读这些卡片">?</button></h3>
+    <div class="help-panel" id="help-factors">
+      <div class="row"><b>这 6 张卡片是什么：</b>情绪分不是拍脑袋算的，是由这 6 个"原料"合成的。每张卡片的大数字是原料的当前读数，下面一行是它在<b>全部板块中的相对位置</b>（排名越靠前，说明该板块在这个原料上越突出）。</div>
+      <div class="row"><b>怎么用：</b>当一个板块情绪分很高时，来这里看是哪个原料贡献的——比如"涨停强度"和"赚钱效应"双高，说明是真实资金行为驱动的热；如果只有"相对强度"高、其他平平，可能只是慢涨补涨，热度没那么实在。</div>
+      <div class="row"><b>六个原料一句话版：</b>涨停强度＝板块里涨停股的比例；赚钱效应＝昨天买涨停股的人今天赚没赚到钱；涨跌宽度＝涨的股票比跌的多多少；相对强度＝近 20 天涨幅在全部板块里的位置；热度变化＝成交额占全市场的比例变化；晋级率＝昨天涨停的股今天继续涨停的比例。</div>
+    </div>
+    <div class="grid" id="factor-cards" style="grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))"></div>
+  </section>
+
+</main>
+
+<div id="toast-wrap"></div>
+
+<script src="/vendor/echarts.min.js?v=1785514882"></script>
+<script src="/app.js?v=1787270000"></script>
+</body>
+</html>
